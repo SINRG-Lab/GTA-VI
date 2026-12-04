@@ -1,0 +1,15 @@
+{
+  "pipeline": "vega",
+  "baselinePort": 12346,
+  "offlineBenchmarkMode": true,
+  "plannedDurationSeconds": 1.0,
+  "scene": "vega-30-frame-offline",
+  "sceneObjects": ["UMA0", "thomas", "basketball", "UMA1", "UMA2", "dancer"],
+  "skybox": "Kloppenheim Night",
+  "studyTrial": "",
+  "studyMethod": "",
+  "studyReady": true,
+  "viewportPredictionEnabled": false,
+  "viewportTraceEnabled": true,
+  "orbitViewCullingEnabled": false
+}

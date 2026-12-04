@@ -1,0 +1,86 @@
+#pragma kernel ClearBins
+#pragma kernel BuildHistogram
+#pragma kernel PrefixBins
+#pragma kernel ScatterSplats
+
+#define DEPTH_BIN_COUNT 1024
+#define THREAD_COUNT 256
+
+ByteAddressBuffer _Splats;
+RWStructuredBuffer<uint> _Histogram;
+RWStructuredBuffer<uint> _Cursor;
+RWStructuredBuffer<uint> _SortedIndices;
+
+uint _Count;
+uint _NeuralMode;
+float3 _BoundsMin;
+float3 _BoundsExtent;
+float4x4 _StreamToView;
+float _DepthNear;
+float _InvDepthRange;
+
+uint SplatDepthBin(uint splatIndex)
+{
+    float3 streamPosition;
+    if (_NeuralMode != 0u)
+    {
+        uint halfIndex = splatIndex * 12u;
+        uint w0 = _Splats.Load((halfIndex >> 1u) * 4u);
+        uint w1 = _Splats.Load(((halfIndex + 2u) >> 1u) * 4u);
+        float3 quantized = float3(w0 & 65535u, w0 >> 16u,
+                                  w1 & 65535u) / 65535.0;
+        streamPosition = _BoundsMin + quantized * _BoundsExtent;
+    }
+    else
+    {
+        uint address = splatIndex * 20u;
+        uint w0 = _Splats.Load(address);
+        uint w1 = _Splats.Load(address + 4u);
+        float3 quantized = float3(w0 & 65535u, w0 >> 16u,
+                                  w1 & 65535u) / 65535.0;
+        streamPosition = _BoundsMin + quantized * _BoundsExtent;
+    }
+    streamPosition.z = -streamPosition.z;
+    float depth = -mul(_StreamToView, float4(streamPosition, 1.0)).z;
+    float normalized = saturate((depth - _DepthNear) * _InvDepthRange);
+    return min((uint)(normalized * (DEPTH_BIN_COUNT - 1)), DEPTH_BIN_COUNT - 1);
+}
+
+[numthreads(THREAD_COUNT, 1, 1)]
+void ClearBins(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= DEPTH_BIN_COUNT) return;
+    _Histogram[id.x] = 0u;
+    _Cursor[id.x] = 0u;
+}
+
+[numthreads(THREAD_COUNT, 1, 1)]
+void BuildHistogram(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    uint unused;
+    InterlockedAdd(_Histogram[SplatDepthBin(id.x)], 1u, unused);
+}
+
+// One thread is sufficient for 1,024 bins and avoids a second hierarchy of
+// prefix buffers. The expensive work remains parallel in the histogram and
+// scatter passes.
+[numthreads(1, 1, 1)]
+void PrefixBins(uint3 id : SV_DispatchThreadID)
+{
+    uint destination = 0u;
+    for (int bin = DEPTH_BIN_COUNT - 1; bin >= 0; --bin)
+    {
+        _Cursor[bin] = destination;
+        destination += _Histogram[bin];
+    }
+}
+
+[numthreads(THREAD_COUNT, 1, 1)]
+void ScatterSplats(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    uint destination;
+    InterlockedAdd(_Cursor[SplatDepthBin(id.x)], 1u, destination);
+    _SortedIndices[destination] = id.x;
+}

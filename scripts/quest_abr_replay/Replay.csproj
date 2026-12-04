@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <QuestSources>$(MSBuildThisFileDirectory)../../system/QuestClient/Assets/QuestClient/Scripts</QuestSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(QuestSources)/MckpAbr.cs;$(QuestSources)/ManifestModels.cs;$(QuestSources)/ObjectBuffers.cs;$(QuestSources)/BandwidthEstimator.cs;$(QuestSources)/TransferBudget.cs" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(MSBuildSDKsPath)/../Newtonsoft.Json.dll" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- The pre-warmed decoded-geometry cache (~38 GB) lives in shared storage so
+       it survives APK reinstalls. Android 11+ gates arbitrary shared-storage
+       paths behind All-files access, which a sideloaded build must be granted
+       once via adb appops. DecodedGeometryCache logs the exact command when the
+       shared root is not writable; without it the client falls back to
+       app-scoped storage, which Android erases on uninstall. -->
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+  <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
+  <uses-feature android:name="oculus.software.overlay_keyboard" android:required="false" />
+  <!-- Keep the large decoded-geometry cache available across development APK
+       replacements. On an explicit UI uninstall, Android/Quest can now offer
+       to retain this application's data for the next install. -->
+  <application android:usesCleartextTraffic="true"
+               android:hasFragileUserData="true">
+    <activity android:name="com.unity3d.player.UnityPlayerActivity"
+              android:theme="@style/UnityThemeSelector"
+              android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+        <category android:name="com.oculus.intent.category.VR" />
+      </intent-filter>
+      <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+    </activity>
+  </application>
+</manifest>

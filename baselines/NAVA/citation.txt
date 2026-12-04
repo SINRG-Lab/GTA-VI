@@ -1,0 +1,9 @@
+@article{quang2025nava,
+    author = {Nguyen Long Quang and Truong Thu Huong and Duc Nguyen},
+    title = {NAVA: A Network-Adaptive View-Aware Volumetric Video Streaming Framework},
+    journal = {IEEE Access},
+    volume = {13},
+    pages = {25223--25238},
+    year = {2025},
+    doi = {10.1109/ACCESS.2025.3538802}
+}

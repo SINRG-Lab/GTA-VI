@@ -1,0 +1,14 @@
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+MemoryCaptures/
+.native-src/
+Assets/Plugins/Android/libvs4d_draco.so
+Assets/Plugins/Android/libvs4d_video.so
+# Generated copies of QuestClient/meshes, synchronized by VS4D > Configure Quest Project.
+Assets/StreamingAssets/Vs4dStartup/
+*.apk
+*.aab

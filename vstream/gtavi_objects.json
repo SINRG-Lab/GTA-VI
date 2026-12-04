@@ -1,0 +1,72 @@
+[
+  {
+    "name": "UMA0",
+    "prefix": "UMA0",
+    "start_frame": 5088,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA0_offstage",
+    "prefix": "UMA0_offstage",
+    "start_frame": 5088,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA1",
+    "prefix": "UMA1",
+    "start_frame": 11376,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA1_offstage",
+    "prefix": "UMA1_offstage",
+    "start_frame": 11376,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA2",
+    "prefix": "UMA2",
+    "start_frame": 9396,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA2_offstage",
+    "prefix": "UMA2_offstage",
+    "start_frame": 9396,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA3",
+    "prefix": "UMA3",
+    "start_frame": 4563,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA3_offstage",
+    "prefix": "UMA3_offstage",
+    "start_frame": 4563,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA4",
+    "prefix": "UMA4",
+    "start_frame": 14007,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  },
+  {
+    "name": "UMA4_offstage",
+    "prefix": "UMA4_offstage",
+    "start_frame": 14007,
+    "n_frames": 60,
+    "frame_token": "%06d"
+  }
+]

@@ -1,0 +1,152 @@
+#pragma kernel InverseDct
+#pragma kernel Reconstruct
+#pragma kernel BuildMask
+
+StructuredBuffer<uint> _Coeff;
+StructuredBuffer<float> _Model;
+StructuredBuffer<float> _Params; // 13 quantizer scales, then the 12x12 inverse PCA matrix
+StructuredBuffer<int> _BlockMap;
+StructuredBuffer<uint> _Motion;
+RWStructuredBuffer<float> _Residual;
+StructuredBuffer<uint> _Previous;
+RWStructuredBuffer<uint> _Next;
+int3 _Dims;
+float3 _Extent;
+int _Key;
+groupshared float a[512], b[512];
+
+// Orthonormal eight-point inverse DCT, basis[output * 8 + frequency].
+static const float basis[64] = {
+    0.353553391, 0.490392640, 0.461939766, 0.415734806, 0.353553391, 0.277785117, 0.191341716, 0.097545161,
+    0.353553391, 0.415734806, 0.191341716, -0.097545161, -0.353553391, -0.490392640, -0.461939766, -0.277785117,
+    0.353553391, 0.277785117, -0.191341716, -0.490392640, -0.353553391, 0.097545161, 0.461939766, 0.415734806,
+    0.353553391, 0.097545161, -0.461939766, -0.277785117, 0.353553391, 0.415734806, -0.191341716, -0.490392640,
+    0.353553391, -0.097545161, -0.461939766, 0.277785117, 0.353553391, -0.415734806, -0.191341716, 0.490392640,
+    0.353553391, -0.277785117, -0.191341716, 0.490392640, -0.353553391, -0.097545161, 0.461939766, -0.415734806,
+    0.353553391, -0.415734806, 0.191341716, 0.097545161, -0.353553391, 0.490392640, -0.461939766, 0.277785117,
+    0.353553391, -0.490392640, 0.461939766, -0.415734806, 0.353553391, -0.277785117, 0.191341716, -0.097545161
+};
+
+[numthreads(64,1,1)]
+void InverseDct(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+{
+    uint block=group.x, channel=group.y;
+    uint base=(block*13+channel)*512;
+    for(uint x=0;x<8;x++) {
+        uint k=x*64+lane;
+        uint packed=_Coeff[(base+k)/2];
+        int coefficient=(int)(packed << (16-16*(k&1))) >> 16;
+        a[k]=coefficient*_Model[k]*_Params[channel];
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint y=lane/8, z=lane%8;
+    for(uint x=0;x<8;x++) {
+        float v=0;
+        [unroll] for(uint f=0;f<8;f++) v+=basis[z*8+f]*a[x*64+y*8+f];
+        b[x*64+lane]=v;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    for(uint x=0;x<8;x++) {
+        float v=0;
+        [unroll] for(uint f=0;f<8;f++) v+=basis[y*8+f]*b[x*64+f*8+z];
+        a[x*64+lane]=v;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    for(uint x=0;x<8;x++) {
+        float v=0;
+        [unroll] for(uint f=0;f<8;f++) v+=basis[x*8+f]*a[f*64+lane];
+        _Residual[(block*512+x*64+lane)*13+channel]=v;
+    }
+}
+
+float2 HalfPair(uint p) { return float2(f16tof32(p&65535), f16tof32(p>>16)); }
+
+[numthreads(4,4,4)]
+void Reconstruct(uint3 gid : SV_DispatchThreadID)
+{
+    int3 p=(int3)gid;
+    if(any(p>=_Dims)) return;
+    int3 grid=(_Dims+7)/8, brick=p/8;
+    int bi=(brick.x*grid.y+brick.y)*grid.z+brick.z;
+    int residual=_BlockMap[bi];
+    uint2 motion=uint2(_Motion[2*bi],_Motion[2*bi+1]);
+    int addr=((p.x*_Dims.y+p.y)*_Dims.z+p.z)*7;
+    bool stationary=all(motion==0);
+    if(residual<0 && stationary) {
+        for(int j=0;j<7;j++) _Next[addr+j]=_Key ? (j==0?f32tof16(-4.1):0u) : _Previous[addr+j];
+        return;
+    }
+    float value[14];
+    for(int j=0;j<14;j++) value[j]=0;
+    if(_Key) value[0]=-4.1;
+    else if(stationary) {
+        for(int j=0;j<7;j++) {
+            float2 v=HalfPair(_Previous[addr+j]); value[2*j]=v.x; value[2*j+1]=v.y;
+        }
+    } else {
+        float3 q=p+float3(HalfPair(motion.x),f16tof32(motion.y))*(_Dims-1)/_Extent;
+        int3 lo=(int3)floor(q); float3 t=frac(q);
+        [unroll] for(int i=0;i<8;i++) {
+            int3 off=int3(i>>2,(i>>1)&1,i&1), v=lo+off;
+            if(any(v<0)||any(v>=_Dims)) continue;
+            float3 w=lerp(1-t,t,(float3)off);
+            int src=((v.x*_Dims.y+v.y)*_Dims.z+v.z)*7;
+            for(int j=0;j<7;j++) {
+                float2 h=HalfPair(_Previous[src+j])*w.x*w.y*w.z;
+                value[2*j]+=h.x; value[2*j+1]+=h.y;
+            }
+        }
+    }
+    if(residual>=0) {
+        int3 k=p%8;
+        int base=(residual*512+k.x*64+k.y*8+k.z)*13;
+        value[0]+=_Residual[base];
+        for(int i=0;i<12;i++) {
+            float v=_Residual[base+i+1];
+            if(_Key) value[i+1]+=v;
+            else for(int j=0;j<12;j++) value[j+1]+=v*_Params[13+i*12+j];
+        }
+    }
+    for(int j=0;j<7;j++) _Next[addr+j]=f32tof16(value[2*j]) | (f32tof16(value[2*j+1])<<16);
+}
+
+// One 8^3 brick per workgroup. Match the reference max-pooled, nearest-voxel
+// mask and record entirely empty bricks for sample-aligned ray skipping.
+StructuredBuffer<uint> _Field;
+RWStructuredBuffer<uint> _Mask;
+float _RawThreshold;
+groupshared uint occupied[1000];
+groupshared uint words[16];
+groupshared uint anyOccupied;
+
+[numthreads(64,1,1)]
+void BuildMask(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
+{
+    if(lane<16) words[lane]=0;
+    if(lane==0) anyOccupied=0;
+    for(uint k=lane;k<1000;k+=64) {
+        int3 p=int3(group*8)+int3(k/100,(k/10)%10,k%10)-1;
+        bool inside=all(p>=0) && all(p<_Dims);
+        p=clamp(p,0,_Dims-1);
+        uint address=((p.x*_Dims.y+p.y)*_Dims.z+p.z)*7;
+        occupied[k]=inside && f16tof32(_Field[address]&65535)>=_RawThreshold;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int y=lane/8,z=lane%8;
+    for(int x=0;x<8;x++) {
+        uint hit=0;
+        [unroll] for(int i=0;i<3;i++)
+            [unroll] for(int j=0;j<3;j++)
+                [unroll] for(int k=0;k<3;k++) hit|=occupied[(x+i)*100+(y+j)*10+z+k];
+        if(hit!=0) {
+            uint bit=x*64+lane;
+            InterlockedOr(words[bit/32],1u<<(bit%32));
+            InterlockedOr(anyOccupied,1u);
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    int3 dims=(_Dims+7)/8;
+    uint start=((group.x*dims.y+group.y)*dims.z+group.z)*17;
+    if(lane<16) _Mask[start+lane]=words[lane];
+    if(lane==0) _Mask[start+16]=anyOccupied;
+}

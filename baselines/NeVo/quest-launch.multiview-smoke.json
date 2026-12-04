@@ -1,0 +1,17 @@
+{
+  "pipeline": "nevo",
+  "baselinePort": 12347,
+  "offlineBenchmarkMode": true,
+  "visualBaselineStreamingMode": true,
+  "plannedDurationSeconds": 20.0,
+  "scene": "NeVo multiview smoke test",
+  "sceneObjects": ["basketball", "dancer"],
+  "skybox": "Kloppenheim Night",
+  "studyTrial": "",
+  "studyMethod": "",
+  "studyReady": true,
+  "viewportPredictionEnabled": true,
+  "viewportPredictionWindowSec": 1.0,
+  "viewportTraceEnabled": true,
+  "orbitViewCullingEnabled": true
+}

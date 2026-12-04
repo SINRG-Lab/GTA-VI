@@ -1,0 +1,177 @@
+#pragma kernel DecodeColors
+
+#define VEGA_LEVELS 12
+#define VEGA_FEATURES 40
+#define VEGA_HIDDEN 48
+#define VEGA_DISPATCH_WIDTH 1024
+
+ByteAddressBuffer _Splats;
+ByteAddressBuffer _BigHash;
+ByteAddressBuffer _TinyHash;
+StructuredBuffer<float> _Mlp;
+StructuredBuffer<uint> _BigOffsets;
+StructuredBuffer<uint> _BigSizes;
+StructuredBuffer<uint> _TinyOffsets;
+StructuredBuffer<uint> _TinySizes;
+StructuredBuffer<uint> _LevelResolutions;
+StructuredBuffer<float> _LevelScales;
+RWStructuredBuffer<float4> _NeuralColors;
+
+uint _Count;
+uint _HasTiny;
+float3 _BboxMin;
+float3 _BboxExtent;
+float3 _CameraStream;
+
+groupshared float SharedFeatures[VEGA_FEATURES];
+groupshared float SharedHidden0[VEGA_HIDDEN];
+groupshared float SharedHidden1[VEGA_HIDDEN];
+
+float LoadGeometryUnorm16(uint splat, uint component)
+{
+    uint halfIndex = splat * 12u + component;
+    uint packed = _Splats.Load((halfIndex >> 1u) * 4u);
+    return ((packed >> ((halfIndex & 1u) * 16u)) & 65535u) / 65535.0;
+}
+
+float LoadBigHashHalf(uint index)
+{
+    uint packed = _BigHash.Load((index >> 1u) * 4u);
+    return f16tof32((packed >> ((index & 1u) * 16u)) & 65535u);
+}
+
+float LoadTinyHashHalf(uint index)
+{
+    uint packed = _TinyHash.Load((index >> 1u) * 4u);
+    return f16tof32((packed >> ((index & 1u) * 16u)) & 65535u);
+}
+
+float RoundHalf(float value)
+{
+    return f16tof32(f32tof16(value));
+}
+
+uint GridIndex(uint3 position, uint size, uint resolution)
+{
+    uint denseSize = resolution * resolution * resolution;
+    uint index = position.x + position.y * resolution
+               + position.z * resolution * resolution;
+    if (size < denseSize)
+        index = position.x ^ (position.y * 2654435761u)
+                ^ (position.z * 805459861u);
+    return index % size;
+}
+
+float HashFeature(float3 position, uint level, uint feature, bool tiny)
+{
+    float3 scaled = position * _LevelScales[level] + 0.5;
+    uint3 basePosition = (uint3)(int3)floor(scaled);
+    float3 fraction = scaled - floor(scaled);
+    uint offset = tiny ? _TinyOffsets[level] : _BigOffsets[level];
+    uint size = tiny ? _TinySizes[level] : _BigSizes[level];
+    uint resolution = _LevelResolutions[level];
+    float result = 0.0;
+    [unroll]
+    for (uint corner = 0u; corner < 8u; ++corner)
+    {
+        uint3 bit = uint3(corner & 1u, (corner >> 1u) & 1u,
+                          (corner >> 2u) & 1u);
+        float3 weight3 = lerp(1.0 - fraction, fraction, float3(bit));
+        float weight = weight3.x * weight3.y * weight3.z;
+        uint parameter = (offset + GridIndex(basePosition + bit, size, resolution))
+                         * 2u + feature;
+        float sample = tiny ? LoadTinyHashHalf(parameter)
+                            : LoadBigHashHalf(parameter);
+        result = RoundHalf(result + RoundHalf(weight) * sample);
+    }
+    return result;
+}
+
+float Sh4(uint index, float3 input)
+{
+    // tiny-cuda-nn maps its nominal [0,1] SH input to [-1,1]. Vega's model
+    // was trained with unit directions directly, so this second mapping is
+    // intentional and matches the original CUDA decoder.
+    float x = input.x * 2.0 - 1.0;
+    float y = input.y * 2.0 - 1.0;
+    float z = input.z * 2.0 - 1.0;
+    float xy=x*y, xz=x*z, yz=y*z, x2=x*x, y2=y*y, z2=z*z;
+    if (index == 0u) return 0.28209479177387814;
+    if (index == 1u) return -0.48860251190291987*y;
+    if (index == 2u) return 0.48860251190291987*z;
+    if (index == 3u) return -0.48860251190291987*x;
+    if (index == 4u) return 1.0925484305920792*xy;
+    if (index == 5u) return -1.0925484305920792*yz;
+    if (index == 6u) return 0.94617469575755997*z2-0.31539156525251999;
+    if (index == 7u) return -1.0925484305920792*xz;
+    if (index == 8u) return 0.54627421529603959*(x2-y2);
+    if (index == 9u) return 0.59004358992664352*y*(-3.0*x2+y2);
+    if (index == 10u) return 2.8906114426405538*xy*z;
+    if (index == 11u) return 0.45704579946446572*y*(1.0-5.0*z2);
+    if (index == 12u) return 0.3731763325901154*z*(5.0*z2-3.0);
+    if (index == 13u) return 0.45704579946446572*x*(1.0-5.0*z2);
+    if (index == 14u) return 1.4453057213202769*z*(x2-y2);
+    return 0.59004358992664352*x*(-x2+3.0*y2);
+}
+
+// One workgroup owns one Gaussian from hash lookup through MLP output. Keeping
+// every intermediate in group-shared memory avoids Vulkan UAV dependencies
+// between separate dispatches, the remaining Quest-only path capable of
+// producing repeating bands while the same math is correct on desktop CUDA.
+[numthreads(64, 1, 1)]
+void DecodeColors(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
+{
+    uint splat = group.x + group.y * VEGA_DISPATCH_WIDTH;
+    if (splat >= _Count) return;
+    uint lane = thread.x;
+    float3 position = _BboxMin + float3(
+        LoadGeometryUnorm16(splat, 0u), LoadGeometryUnorm16(splat, 1u),
+        LoadGeometryUnorm16(splat, 2u)) * _BboxExtent;
+    float3 normalized = saturate((position - _BboxMin) / max(_BboxExtent, 1e-6));
+    float3 direction = normalize(position - _CameraStream);
+
+    if (lane < 24u)
+    {
+        uint level = lane >> 1u;
+        uint feature = lane & 1u;
+        float value = HashFeature(normalized, level, feature, false);
+        if (_HasTiny != 0u) value += HashFeature(normalized, level, feature, true);
+        SharedFeatures[lane] = value;
+    }
+    else if (lane < VEGA_FEATURES)
+        SharedFeatures[lane] = RoundHalf(Sh4(lane - 24u, direction));
+    GroupMemoryBarrierWithGroupSync();
+
+    if (lane < VEGA_HIDDEN)
+    {
+        float value = _Mlp[1920u + lane];
+        uint weight = lane * VEGA_FEATURES;
+        [loop] for (uint index = 0u; index < VEGA_FEATURES; ++index)
+            value += SharedFeatures[index] * _Mlp[weight + index];
+        SharedHidden0[lane] = max(0.0, value);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (lane < VEGA_HIDDEN)
+    {
+        float value = _Mlp[4272u + lane];
+        uint weight = 1968u + lane * VEGA_HIDDEN;
+        [loop] for (uint index = 0u; index < VEGA_HIDDEN; ++index)
+            value += SharedHidden0[index] * _Mlp[weight + index];
+        SharedHidden1[lane] = max(0.0, value);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (lane == 0u)
+    {
+        float3 value = float3(_Mlp[4464u], _Mlp[4465u], _Mlp[4466u]);
+        [loop] for (uint index = 0u; index < VEGA_HIDDEN; ++index)
+        {
+            float hidden = SharedHidden1[index];
+            value.x += hidden * _Mlp[4320u + index];
+            value.y += hidden * _Mlp[4368u + index];
+            value.z += hidden * _Mlp[4416u + index];
+        }
+        _NeuralColors[splat] = float4(1.0 / (1.0 + exp(-value)), 1.0);
+    }
+}

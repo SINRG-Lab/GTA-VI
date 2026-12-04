@@ -1,0 +1,15 @@
+{
+  "pipeline": "nevo",
+  "baselinePort": 12347,
+  "offlineBenchmarkMode": true,
+  "plannedDurationSeconds": 1.0,
+  "scene": "nevo-30-frame-offline",
+  "sceneObjects": ["dancer", "basketball", "mitch", "thomas", "UMA0", "UMA1", "UMA2", "UMA3", "UMA4"],
+  "skybox": "Kloppenheim Night",
+  "studyTrial": "",
+  "studyMethod": "",
+  "studyReady": true,
+  "viewportPredictionEnabled": false,
+  "viewportTraceEnabled": true,
+  "orbitViewCullingEnabled": false
+}
