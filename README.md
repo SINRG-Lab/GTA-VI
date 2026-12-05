@@ -1,4 +1,4 @@
-# GTA-VI
+# TriVo
 
 Artifact for paper **TriVo: Revisiting Triangle Meshes for Practical and Efficient Volumetric Video Streaming.**
 
