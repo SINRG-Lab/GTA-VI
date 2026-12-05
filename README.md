@@ -51,7 +51,7 @@ See `vstream/config.py` for the complete set of runtime parameters. Network addr
 
 ## Core pipeline
 
-1. Place the baked GTA-VI mesh and texture sequences under `datasets/baked/<object>/`. Select the paper’s 60-frame object catalog and encode the geometry and textures:
+1. Place the baked mesh and texture sequences under `datasets/baked/<object>/`. Select the paper’s 60-frame object catalog and encode the geometry and textures:
 
    ```bash
    export VS4D_OBJECT_CATALOG="$PWD/vstream/gtavi_objects.json"
@@ -70,7 +70,7 @@ See `vstream/config.py` for the complete set of runtime parameters. Network addr
    bash scripts/train_all.sh
    ```
 
-3. Start the streaming server. The GTA-VI launcher uses measured encoded rates and the bundled foreground-SSIM calibration by default. It keeps its media cache under `results/meshreduce/gtavi60/runtime` unless `VS4D_FILES_ROOT` is set.
+3. Start the streaming server. The launcher uses measured encoded rates and the bundled foreground-SSIM calibration by default. It keeps its media cache under `results/meshreduce/gtavi60/runtime` unless `VS4D_FILES_ROOT` is set.
 
    ```bash
    PYTHON_BIN=/path/to/python bash scripts/gtavi_quest.sh server
