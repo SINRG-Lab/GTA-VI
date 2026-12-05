@@ -1,6 +1,6 @@
 # GTA-VI
 
-Artifact for paper **GTA-VI: Volumetric Video Streaming with Fine-grained Geometry--Texture Rate Adaptation.**
+Artifact for paper **TriVo: Revisiting Triangle Meshes for Practical and Efficient Volumetric Video Streaming.**
 
 The repository contains the data-preparation and encoding pipeline, 
 learned RD predictor, global adaptation, a Node.js server, 
