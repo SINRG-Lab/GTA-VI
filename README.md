@@ -6,8 +6,6 @@ The repository contains the data-preparation and encoding pipeline,
 learned RD predictor, global adaptation, a Node.js server, 
 one Unity client for Quest 3 and Android phones, evaluation scripts, and the MeshReduce, LiVo, NAVA, NeVo, Vega, and ViVo baselines used for comparison.
 
-GTA-VI author and contact details are omitted. Third-party code retains its original citations and license notices.
-
 ## Repository layout
 
 - `vstream/`: compression, feature extraction, model training, ladder optimization, and evaluation.
